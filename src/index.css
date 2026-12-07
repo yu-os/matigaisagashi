@@ -1,0 +1,178 @@
+@import "tailwindcss";
+
+:root {
+  --bg-paper: #FFFBF2;
+  --bg-card: #FFFFFF;
+  --bg-parchment: #FDF6E9;
+  --ink-primary: #3A2E28;
+  --ink-muted: #6E5D54;
+  --accent-coral: #FF6B57;
+  --accent-sun: #FFC947;
+  --accent-meadow: #4EC58B;
+  --accent-sky: #4DA8FF;
+  --border-soft: #EADFD0;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', 'Yu Gothic UI', sans-serif;
+  color: var(--ink-primary);
+  background-color: var(--bg-paper);
+  background-image:
+    radial-gradient(rgba(234, 223, 208, 0.45) 1px, transparent 1px),
+    radial-gradient(rgba(255, 201, 71, 0.14) 1.5px, transparent 1.5px);
+  background-size: 28px 28px, 56px 56px;
+  background-position: 0 0, 14px 14px;
+  line-height: 1.55;
+  overflow-x: hidden;
+}
+
+/* Tactile storybook card & button surfaces */
+.storybook-card {
+  background: var(--bg-card);
+  border: 2.5px solid var(--border-soft);
+  box-shadow: 0 6px 0 #EFE4D4, 0 12px 24px rgba(58, 46, 40, 0.06);
+}
+
+.tactile-btn {
+  touch-action: manipulation;
+  transition: transform 110ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 110ms ease, background-color 150ms ease;
+}
+
+.tactile-btn:active:not(:disabled) {
+  transform: translateY(2px) scale(0.98);
+}
+
+/* Keyframes for playful kid-friendly feedback */
+@keyframes drawCircleStroke {
+  0% {
+    stroke-dashoffset: 320;
+    transform: scale(0.82);
+    opacity: 0.4;
+  }
+  70% {
+    stroke-dashoffset: 0;
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes gentleWobble {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px) rotate(-1.5deg); }
+  45% { transform: translateX(6px) rotate(1.5deg); }
+  70% { transform: translateX(-4px) rotate(-0.8deg); }
+  85% { transform: translateX(3px); }
+}
+
+@keyframes missBubblePop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -20%) scale(0.75);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -55%) scale(1.06);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -70%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -95%) scale(0.92);
+  }
+}
+
+@keyframes hintPulseRing {
+  0%, 100% {
+    transform: translate(-50%, -50%) scale(0.94);
+    opacity: 0.95;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.12);
+    opacity: 0.55;
+  }
+}
+
+@keyframes hanamaruStamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.2) rotate(-18deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.92) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-3deg);
+  }
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-circle-draw {
+  stroke-dasharray: 320;
+  animation: drawCircleStroke 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-wobble {
+  animation: gentleWobble 360ms ease-in-out;
+}
+
+.animate-miss-bubble {
+  animation: missBubblePop 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-hint-ring {
+  animation: hintPulseRing 1.1s ease-in-out infinite;
+}
+
+.animate-hanamaru {
+  animation: hanamaruStamp 520ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.animate-pop-in {
+  animation: popIn 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-circle-draw,
+  .animate-wobble,
+  .animate-miss-bubble,
+  .animate-hint-ring,
+  .animate-hanamaru,
+  .animate-pop-in {
+    animation: none !important;
+  }
+  .tactile-btn {
+    transition: none !important;
+  }
+}

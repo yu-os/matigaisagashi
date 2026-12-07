@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#FFFBF2"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="#FDF6E9" stroke="#EADFD0" stroke-width="14"/>
+  <!-- Left picture card -->
+  <rect x="64" y="108" width="174" height="232" rx="34" fill="#FFFFFF" stroke="#FF6B57" stroke-width="12"/>
+  <circle cx="124" cy="178" r="32" fill="#FFC947"/>
+  <path d="M80 314 Q138 242 222 314" fill="#4EC58B"/>
+  <!-- Right picture card -->
+  <rect x="274" y="108" width="174" height="232" rx="34" fill="#FFFFFF" stroke="#4DA8FF" stroke-width="12"/>
+  <circle cx="334" cy="178" r="32" fill="#FFC947"/>
+  <path d="M290 314 Q348 242 432 314" fill="#4EC58B"/>
+  <!-- Hand-drawn spot circle -->
+  <circle cx="358" cy="184" r="58" fill="none" stroke="#FF6B57" stroke-width="15" stroke-linecap="round" stroke-dasharray="285 36"/>
+  <!-- Center star -->
+  <path d="M256 372 L270 402 L303 406 L278 429 L285 462 L256 445 L227 462 L234 429 L209 406 L242 402 Z" fill="#FFC947" stroke="#3A2E28" stroke-width="8" stroke-linejoin="round"/>
+</svg>

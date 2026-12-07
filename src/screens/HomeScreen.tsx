@@ -227,7 +227,7 @@ export function HomeScreen({
                   className="flex min-h-[46px] w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-sm font-bold text-[#3A2E28] hover:bg-[#FFFBF2]"
                 >
                   <BookOpen className="h-4 w-4 text-[#4DA8FF]" aria-hidden="true" />
-                  Gemini Gem の作り方・プロンプト
+                  Gemini スキル の作り方・プロンプト
                 </button>
 
                 <div className="my-1.5 border-t border-[#EADFD0]" />
@@ -306,7 +306,7 @@ export function HomeScreen({
             className="tactile-btn inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-[#4DA8FF]/40 bg-[#4DA8FF]/10 px-3.5 py-1 text-xs font-extrabold text-[#1666B8] hover:bg-[#4DA8FF]/20 sm:text-sm"
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            Gemで絵をつくるには？
+            Geminiスキルで絵をつくるには？
           </button>
         </div>
 
@@ -337,7 +337,7 @@ export function HomeScreen({
                 あたらしい え を つくる
               </p>
               <p className="mt-1 text-xs font-bold text-[#6E5D54]">
-                Gemで作った「せいしょ」と「まちがい」の2枚を入れるだけ！
+                Geminiスキルで作った「せいしょ」と「まちがい」の2枚を入れるだけ！
               </p>
             </div>
           </button>

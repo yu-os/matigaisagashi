@@ -260,7 +260,7 @@ export function CreateStageScreen({
               あたらしいステージを作る（おとな用）
             </h1>
             <p className="text-xs font-bold text-[#6E5D54]">
-              Gemini Gem で作った2枚の画像を入れるだけで自動検出します
+              Gemini スキル で作った2枚の画像を入れるだけで自動検出します
             </p>
           </div>
         </div>
@@ -275,7 +275,7 @@ export function CreateStageScreen({
             className="tactile-btn inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border-2 border-[#4DA8FF]/40 bg-[#4DA8FF]/10 px-3.5 py-2 text-xs font-extrabold text-[#1666B8]"
           >
             <BookOpen className="h-4 w-4" aria-hidden="true" />
-            Gemの作り方・プロンプト
+            Geminiスキルの作り方・プロンプト
           </button>
 
           <button
@@ -309,7 +309,7 @@ export function CreateStageScreen({
           <DropZoneCard
             stepLabel="1"
             title="清書した絵"
-            hint="Gemで作った1枚目の画像"
+            hint="Geminiスキルで作った1枚目の画像"
             required
             file={cleanFile}
             onSelectFile={setCleanFile}
@@ -318,7 +318,7 @@ export function CreateStageScreen({
           <DropZoneCard
             stepLabel="2"
             title="まちがい絵"
-            hint="Gemで作った2枚目の画像"
+            hint="Geminiスキルで作った2枚目の画像"
             required
             file={diffFile}
             onSelectFile={setDiffFile}

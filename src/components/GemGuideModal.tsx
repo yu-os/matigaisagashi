@@ -1,6 +1,10 @@
 import { Check, Copy, ExternalLink, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { GEMINI_GEM_INSTRUCTIONS } from '../data/gemPrompt';
+import {
+  GEMINI_SKILL_DESCRIPTION,
+  GEMINI_SKILL_INSTRUCTIONS,
+  GEMINI_SKILL_NAME,
+} from '../data/gemPrompt';
 import { sound } from '../engine/sound';
 
 interface GemGuideModalProps {
@@ -9,7 +13,7 @@ interface GemGuideModalProps {
 }
 
 export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
-  const [copied, setCopied] = useState(false);
+  const [copiedField, setCopiedField] = useState<'prompt' | 'desc' | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -22,23 +26,22 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
 
   if (!open) return null;
 
-  const handleCopy = async () => {
+  const copyText = async (text: string, field: 'prompt' | 'desc') => {
     sound.playTap();
     try {
-      await navigator.clipboard.writeText(GEMINI_GEM_INSTRUCTIONS);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2600);
+      await navigator.clipboard.writeText(text);
     } catch {
-      // Fallback selection copy
       const ta = document.createElement('textarea');
-      ta.value = GEMINI_GEM_INSTRUCTIONS;
+      ta.value = text;
       document.body.appendChild(ta);
       ta.select();
       document.execCommand('copy');
       ta.remove();
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2600);
     }
+    setCopiedField(field);
+    setTimeout(() => {
+      setCopiedField((curr) => (curr === field ? null : curr));
+    }, 2600);
   };
 
   return (
@@ -61,7 +64,7 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
             </span>
             <div>
               <h2 id="gem-guide-title" className="text-lg font-extrabold text-[#3A2E28]">
-                Gemini Gem で「清書＆まちがい絵」を作る方法
+                Gemini スキル で「清書＆まちがい絵」を作る方法
               </h2>
               <p className="text-xs font-medium text-[#6E5D54]">
                 API設定不要・完全無料で、お子さまの絵から2枚の画像を作れます
@@ -79,24 +82,24 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
         </div>
 
         {/* Body */}
-        <div className="space-y-5 overflow-y-auto px-5 py-5 text-sm leading-relaxed text-[#3A2E28]">
+        <div className="space-y-4 overflow-y-auto px-5 py-5 text-sm leading-relaxed text-[#3A2E28]">
           <ol className="grid gap-3 sm:grid-cols-3">
             <li className="rounded-2xl border-2 border-[#EADFD0] bg-[#FFFBF2] p-3.5">
               <div className="mb-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#FF6B57] text-xs font-extrabold text-white">
                 1
               </div>
-              <p className="font-bold">Gemを1回だけ作る</p>
+              <p className="font-bold">スキルを1回だけ作る</p>
               <p className="mt-1 text-xs text-[#6E5D54]">
-                Geminiで「Gemを作成」を開き、下のカスタム指示を貼り付けて保存します。
+                Geminiの「カスタマイズ ＞ スキル ＞ 作成」を開き、下の名前・説明・カスタム指示を貼って保存します。
               </p>
             </li>
             <li className="rounded-2xl border-2 border-[#EADFD0] bg-[#FFFBF2] p-3.5">
               <div className="mb-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#FFC947] text-xs font-extrabold text-[#3A2E28]">
                 2
               </div>
-              <p className="font-bold">絵を送って2枚保存</p>
+              <p className="font-bold">スキルを呼んで2枚保存</p>
               <p className="mt-1 text-xs text-[#6E5D54]">
-                子供の絵の写真を送ると、清書とまちがい絵の2枚が出ます。両方保存します。
+                チャットで @ または / からスキルを呼び出し、子供の絵の写真を送って2枚の画像を保存します。
               </p>
             </li>
             <li className="rounded-2xl border-2 border-[#EADFD0] bg-[#FFFBF2] p-3.5">
@@ -110,10 +113,48 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
             </li>
           </ol>
 
+          {/* Skill Metadata (Name & Description) */}
+          <div className="rounded-2xl border-2 border-[#EADFD0] bg-[#FFFBF2] p-3.5">
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <div>
+                <span className="text-[11px] font-extrabold text-[#6E5D54]">スキル名</span>
+                <div className="mt-1 rounded-xl border border-[#EADFD0] bg-white px-3 py-2 text-xs font-extrabold text-[#3A2E28]">
+                  {GEMINI_SKILL_NAME}
+                </div>
+              </div>
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold text-[#6E5D54]">説明（いつ使うか）</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText(GEMINI_SKILL_DESCRIPTION, 'desc')}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-extrabold text-[#1666B8] hover:bg-[#4DA8FF]/10"
+                  >
+                    {copiedField === 'desc' ? (
+                      <>
+                        <Check className="h-3 w-3 text-[#4EC58B]" aria-hidden="true" />
+                        コピー済み
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                        コピー
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="mt-1 rounded-xl border border-[#EADFD0] bg-white px-3 py-2 text-[11px] font-bold leading-snug text-[#3A2E28]">
+                  {GEMINI_SKILL_DESCRIPTION}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Skill Instructions */}
           <div className="rounded-2xl border-2 border-[#EADFD0] bg-[#FDF6E9] p-4">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-extrabold text-[#3A2E28]">
-                Gem の「カスタム指示」に貼るテキスト
+                スキルの「カスタム指示（プロンプト）」
               </span>
               <div className="flex items-center gap-2">
                 <a
@@ -127,12 +168,12 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
                 </a>
                 <button
                   type="button"
-                  onClick={handleCopy}
+                  onClick={() => copyText(GEMINI_SKILL_INSTRUCTIONS, 'prompt')}
                   className={`tactile-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_3px_0_rgba(0,0,0,0.15)] ${
-                    copied ? 'bg-[#4EC58B]' : 'bg-[#4DA8FF] hover:bg-[#3A97F0]'
+                    copiedField === 'prompt' ? 'bg-[#4EC58B]' : 'bg-[#4DA8FF] hover:bg-[#3A97F0]'
                   }`}
                 >
-                  {copied ? (
+                  {copiedField === 'prompt' ? (
                     <>
                       <Check className="h-4 w-4" aria-hidden="true" />
                       コピーしました！
@@ -147,10 +188,10 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
               </div>
             </div>
             <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[#EADFD0] bg-white p-3.5 font-sans text-xs leading-relaxed text-[#3A2E28]">
-              {GEMINI_GEM_INSTRUCTIONS}
+              {GEMINI_SKILL_INSTRUCTIONS}
             </pre>
             <p className="mt-2.5 text-xs text-[#6E5D54]">
-              ※ もしGeminiが1枚の画像に左右2つ並べて描いてしまった場合は、「1枚目と2枚目を別々の単体画像として1枚ずつ出して」と追加で伝えると綺麗に出力されます。
+              ※ もし1回で1枚目しか生成されなかった場合は、スキルの指示どおりチャットで「つぎ」と送ると2枚目のまちがい絵を作成します（旧Gem機能でもそのまま使えます）。
             </p>
           </div>
         </div>

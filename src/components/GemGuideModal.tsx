@@ -97,9 +97,9 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
               <div className="mb-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#FFC947] text-xs font-extrabold text-[#3A2E28]">
                 2
               </div>
-              <p className="font-bold">2回に分けて2枚保存</p>
+              <p className="font-bold">絵を送って1枚保存</p>
               <p className="mt-1 text-xs text-[#6E5D54]">
-                チャットで @ や / からスキルを呼び、①絵を送って清書を保存 → ②「つぎ」と送ってまちがい絵を保存します。
+                チャットで @ や / からスキルを呼び、子供の絵を送ると「左右ならび画像」が一発で出るので保存します。
               </p>
             </li>
             <li className="rounded-2xl border-2 border-[#EADFD0] bg-[#FFFBF2] p-3.5">
@@ -108,7 +108,7 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
               </div>
               <p className="font-bold">アプリに入れて遊ぶ</p>
               <p className="mt-1 text-xs text-[#6E5D54]">
-                「あたらしい え を つくる」に2枚をドロップするだけで自動検出して遊べます！
+                「1枚（左右ならび）から作る」にドロップするだけで自動分割＆間違い検出してすぐ遊べます！
               </p>
             </li>
           </ol>
@@ -191,7 +191,7 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
               {GEMINI_SKILL_INSTRUCTIONS}
             </pre>
             <p className="mt-2.5 text-xs text-[#6E5D54]">
-              ※ Geminiは1回の返信で原則1枚しか画像を生成できないため、「①絵を送る（清書）→ ②「つぎ」と送る（まちがい絵）」の2ステップで確実に2枚作れる設計にしています。
+              ※ 1回の返信で確実に左右2枚分を生成できるよう、16:9の左右見開き1枚で出力する設計です。アプリにドロップすると自動で左右に綺麗に切り分けます（2枚別々の画像もそのまま使えます）。
             </p>
           </div>
         </div>

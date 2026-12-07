@@ -337,7 +337,7 @@ export function HomeScreen({
                 あたらしい え を つくる
               </p>
               <p className="mt-1 text-xs font-bold text-[#6E5D54]">
-                Geminiスキルで作った「せいしょ」と「まちがい」の2枚を入れるだけ！
+                Geminiスキルで作った画像を入れるだけ！（左右1枚・2枚べつべつ両対応）
               </p>
             </div>
           </button>

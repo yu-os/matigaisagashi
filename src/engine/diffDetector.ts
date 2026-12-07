@@ -232,9 +232,25 @@ function morphDilate(mask: Uint8Array, w: number, h: number): Uint8Array {
   return out;
 }
 
+function buildSpiralOffsets(radius: number): Array<[number, number]> {
+  const pts: Array<[number, number, number]> = [];
+  const r2 = radius * radius;
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= r2) {
+        pts.push([dx, dy, d2]);
+      }
+    }
+  }
+  pts.sort((a, b) => a[2] - b[2]);
+  return pts.map(([dx, dy]) => [dx, dy]);
+}
+
 /**
- * Pure pixel-buffer difference detection.
- * Returns normalized DiffSpots, alignment offset, and raw perceptual diff map.
+ * Pure pixel-buffer difference detection using Symmetric Local-Neighborhood
+ * Minimum-Difference so AI outline wobble, slight scaling, and local warping
+ * produce near-zero response while genuine differences stand out sharply.
  */
 export function detectDifferencesFromBuffers(
   rgbaA: Uint8ClampedArray,
@@ -243,7 +259,7 @@ export function detectDifferencesFromBuffers(
   height: number,
   options: DetectOptions = { sensitivity: 'medium', maxSpots: 6 }
 ): { spots: DiffSpot[]; alignOffset: AlignOffset; diffMap: Float32Array } {
-  const alignOffset = estimateAlignmentFromBuffers(rgbaA, rgbaB, width, height, 16);
+  const alignOffset = estimateAlignmentFromBuffers(rgbaA, rgbaB, width, height, 14);
   const shiftedB = shiftRgbaBilinear(
     rgbaB,
     width,
@@ -252,41 +268,108 @@ export function detectDifferencesFromBuffers(
     alignOffset.dy * height
   );
 
-  // 2-pass 3x3 box blur approximates 5x5 Gaussian blur, suppressing thin AI line jitter
-  const blurA = boxBlur3x3(boxBlur3x3(rgbaA, width, height), width, height);
-  const blurB = boxBlur3x3(boxBlur3x3(shiftedB, width, height), width, height);
+  // Light 3x3 blur suppresses JPEG/WebP grain without erasing small object details
+  const blurA = boxBlur3x3(rgbaA, width, height);
+  const blurB = boxBlur3x3(shiftedB, width, height);
 
   const totalPixels = width * height;
+  const minDim = Math.min(width, height);
+  const searchRadius = Math.max(2, Math.min(5, Math.round(minDim * 0.02)));
+  const margin = Math.min(Math.floor(minDim / 4), searchRadius + 2);
 
   // Global per-channel mean normalization removes slight overall warmth/brightness drift
   let sumR = 0;
   let sumG = 0;
   let sumB = 0;
+  let interiorCount = 0;
+  for (let y = margin; y < height - margin; y++) {
+    for (let x = margin; x < width - margin; x++) {
+      const p = (y * width + x) * 4;
+      sumR += blurA[p] - blurB[p];
+      sumG += blurA[p + 1] - blurB[p + 1];
+      sumB += blurA[p + 2] - blurB[p + 2];
+      interiorCount++;
+    }
+  }
+  const meanDr = sumR / Math.max(1, interiorCount);
+  const meanDg = sumG / Math.max(1, interiorCount);
+  const meanDb = sumB / Math.max(1, interiorCount);
+
+  // Pre-normalize channels into flat arrays for tight inner-loop access
+  const aR = new Float32Array(totalPixels);
+  const aG = new Float32Array(totalPixels);
+  const aB = new Float32Array(totalPixels);
+  const bR = new Float32Array(totalPixels);
+  const bG = new Float32Array(totalPixels);
+  const bB = new Float32Array(totalPixels);
   for (let i = 0; i < totalPixels; i++) {
     const p = i * 4;
-    sumR += blurA[p] - blurB[p];
-    sumG += blurA[p + 1] - blurB[p + 1];
-    sumB += blurA[p + 2] - blurB[p + 2];
+    aR[i] = blurA[p] - meanDr;
+    aG[i] = blurA[p + 1] - meanDg;
+    aB[i] = blurA[p + 2] - meanDb;
+    bR[i] = blurB[p];
+    bG[i] = blurB[p + 1];
+    bB[i] = blurB[p + 2];
   }
-  const meanDr = sumR / Math.max(1, totalPixels);
-  const meanDg = sumG / Math.max(1, totalPixels);
-  const meanDb = sumB / Math.max(1, totalPixels);
+
+  const offsets = buildSpiralOffsets(searchRadius);
+  const offsetCount = offsets.length;
+  const offsetDeltaIdx = new Int32Array(offsetCount);
+  for (let k = 0; k < offsetCount; k++) {
+    offsetDeltaIdx[k] = offsets[k][1] * width + offsets[k][0];
+  }
 
   const diffMap = new Float32Array(totalPixels);
   const hist = new Uint32Array(256);
+  const EARLY_EXIT_SQ = 64; // perceptual dist <= 8
 
-  for (let i = 0; i < totalPixels; i++) {
-    const p = i * 4;
-    const dr = blurA[p] - blurB[p] - meanDr;
-    const dg = blurA[p + 1] - blurB[p + 1] - meanDg;
-    const db = blurA[p + 2] - blurB[p + 2] - meanDb;
-    const d = Math.sqrt(0.299 * dr * dr + 0.587 * dg * dg + 0.114 * db * db);
-    diffMap[i] = d;
-    hist[Math.min(255, Math.round(d))]++;
+  for (let y = margin; y < height - margin; y++) {
+    const rowBase = y * width;
+    for (let x = margin; x < width - margin; x++) {
+      const idx = rowBase + x;
+      const ar = aR[idx];
+      const ag = aG[idx];
+      const ab = aB[idx];
+
+      // Min distance A(x,y) -> B(neighborhood)
+      let bestAB = 1e9;
+      for (let k = 0; k < offsetCount; k++) {
+        const nIdx = idx + offsetDeltaIdx[k];
+        const dr = ar - bR[nIdx];
+        const dg = ag - bG[nIdx];
+        const db = ab - bB[nIdx];
+        const dSq = 0.299 * dr * dr + 0.587 * dg * dg + 0.114 * db * db;
+        if (dSq < bestAB) {
+          bestAB = dSq;
+          if (bestAB <= EARLY_EXIT_SQ) break;
+        }
+      }
+
+      // Min distance B(x,y) -> A(neighborhood)
+      const br = bR[idx];
+      const bg = bG[idx];
+      const bb = bB[idx];
+      let bestBA = 1e9;
+      for (let k = 0; k < offsetCount; k++) {
+        const nIdx = idx + offsetDeltaIdx[k];
+        const dr = br - aR[nIdx];
+        const dg = bg - aG[nIdx];
+        const db = bb - aB[nIdx];
+        const dSq = 0.299 * dr * dr + 0.587 * dg * dg + 0.114 * db * db;
+        if (dSq < bestBA) {
+          bestBA = dSq;
+          if (bestBA <= EARLY_EXIT_SQ) break;
+        }
+      }
+
+      const d = Math.sqrt(bestAB > bestBA ? bestAB : bestBA);
+      diffMap[idx] = d;
+      hist[Math.min(255, Math.round(d))]++;
+    }
   }
 
-  // Exact O(N) median and MAD from 256-bin histogram
-  const half = totalPixels / 2;
+  // Exact O(N) median and MAD over interior pixels
+  const half = interiorCount / 2;
   let acc = 0;
   let median = 0;
   for (let b = 0; b < 256; b++) {
@@ -314,31 +397,31 @@ export function detectDifferencesFromBuffers(
   }
 
   const sensitivityConfig = {
-    low: { minThresh: 36, minDelta: 8, madMul: 5.5 },
-    medium: { minThresh: 22, minDelta: 6, madMul: 4.2 },
-    high: { minThresh: 14, minDelta: 4, madMul: 3.0 },
+    low: { minThresh: 38, minDelta: 12, madMul: 6.0 },
+    medium: { minThresh: 24, minDelta: 9, madMul: 4.5 },
+    high: { minThresh: 16, minDelta: 6, madMul: 3.2 },
   }[options.sensitivity];
 
   const threshold = Math.min(
-    90,
+    85,
     Math.max(
       sensitivityConfig.minThresh,
       median + Math.max(sensitivityConfig.minDelta, sensitivityConfig.madMul * mad)
     )
   );
 
-  // Ignore 1px border to avoid shift edge artifacts
   const rawMask = new Uint8Array(totalPixels);
-  for (let y = 2; y < height - 2; y++) {
-    for (let x = 2; x < width - 2; x++) {
-      const idx = y * width + x;
+  for (let y = margin; y < height - margin; y++) {
+    const rowBase = y * width;
+    for (let x = margin; x < width - margin; x++) {
+      const idx = rowBase + x;
       if (diffMap[idx] > threshold) {
         rawMask[idx] = 1;
       }
     }
   }
 
-  // Erode thin 1px edge jitter, then dilate to unify neighboring parts of one difference
+  // Erode isolated 1px speckles, then dilate to connect nearby pieces of one changed object
   const eroded = morphErode(rawMask, width, height);
   const dilated1 = morphDilate(eroded, width, height);
   const cleanMask = morphDilate(dilated1, width, height);
@@ -347,7 +430,7 @@ export function detectDifferencesFromBuffers(
   const visited = new Uint8Array(totalPixels);
   const queue = new Int32Array(totalPixels);
   const clusters: ComponentCluster[] = [];
-  const minArea = Math.max(8, Math.round(totalPixels * 0.00045));
+  const minArea = Math.max(4, Math.round(totalPixels * 0.0003));
   const maxArea = Math.round(totalPixels * 0.35);
 
   for (let i = 0; i < totalPixels; i++) {
@@ -379,7 +462,8 @@ export function detectDifferencesFromBuffers(
       sumX += cx;
       sumY += cy;
       count++;
-      energy += diffMap[curr];
+      const excess = diffMap[curr] - threshold;
+      energy += excess > 0 ? excess : 1;
 
       for (let ny = Math.max(0, cy - 1); ny <= Math.min(height - 1, cy + 1); ny++) {
         for (let nx = Math.max(0, cx - 1); nx <= Math.min(width - 1, cx + 1); nx++) {
@@ -398,8 +482,7 @@ export function detectDifferencesFromBuffers(
   }
 
   // Merge nearby clusters that belong to the same object
-  const minDim = Math.min(width, height);
-  const mergeGap = minDim * 0.055;
+  const mergeGap = minDim * 0.065;
   let merged = true;
   while (merged && clusters.length > 1) {
     merged = false;
@@ -491,8 +574,9 @@ export function createHeatmapDataUrl(
 }
 
 /**
- * Browser Canvas wrapper: loads clean & diff Blobs, analyzes at up to 640px,
- * and returns spots, alignment offset, and heatmap DataURL.
+ * Browser Canvas wrapper: loads clean & diff Blobs, analyzes at up to 280px
+ * (optimal resolution for local-neighborhood min-diff), and returns spots,
+ * alignment offset, and heatmap DataURL.
  */
 export async function analyzeStageImages(
   cleanBlob: Blob,
@@ -506,7 +590,7 @@ export async function analyzeStageImages(
 
   const fullW = imgA.naturalWidth || imgA.width;
   const fullH = imgA.naturalHeight || imgA.height;
-  const scale = Math.min(1, 640 / Math.max(fullW, fullH));
+  const scale = Math.min(1, 280 / Math.max(fullW, fullH));
   const anaW = Math.max(32, Math.round(fullW * scale));
   const anaH = Math.max(32, Math.round(fullH * scale));
 

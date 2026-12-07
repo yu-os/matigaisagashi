@@ -1,17 +1,19 @@
 import {
   ArrowLeft,
   BookOpen,
+  Columns2,
   FolderUp,
   ImagePlus,
+  Images,
   Loader2,
   Play,
   SlidersHorizontal,
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { analyzeStageImages } from '../engine/diffDetector';
-import { compressImageFile } from '../engine/imageUtils';
+import { compressImageFile, splitSideBySideImage } from '../engine/imageUtils';
 import { sound } from '../engine/sound';
 import { useBlobUrl } from '../hooks/useBlobUrl';
 import { StageRecord } from '../types';
@@ -20,8 +22,14 @@ interface CreateStageScreenProps {
   onBackHome: () => void;
   onOpenGemGuide: () => void;
   onImportBundleFile: (file: File) => void;
-  onStageCreated: (stage: StageRecord, nextAction: 'play' | 'adjust', notice?: string) => Promise<void>;
+  onStageCreated: (
+    stage: StageRecord,
+    nextAction: 'play' | 'adjust',
+    notice?: string
+  ) => Promise<void>;
 }
+
+type InputMode = 'split' | 'pair';
 
 function DropZoneCard({
   stepLabel,
@@ -31,6 +39,7 @@ function DropZoneCard({
   file,
   onSelectFile,
   onClear,
+  aspectClass = 'aspect-[4/3]',
 }: {
   stepLabel: string;
   title: string;
@@ -39,6 +48,7 @@ function DropZoneCard({
   file: File | null;
   onSelectFile: (f: File) => void;
   onClear: () => void;
+  aspectClass?: string;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -90,7 +100,9 @@ function DropZoneCard({
       />
 
       {previewUrl ? (
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border-2 border-[#EADFD0] bg-[#FDF6E9]">
+        <div
+          className={`relative ${aspectClass} w-full overflow-hidden rounded-2xl border-2 border-[#EADFD0] bg-[#FDF6E9]`}
+        >
           <img
             src={previewUrl}
             alt={title}
@@ -131,7 +143,7 @@ function DropZoneCard({
             setDragging(false);
             handleFiles(e.dataTransfer.files);
           }}
-          className={`flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-2xl border-[2.5px] border-dashed p-4 text-center transition-colors ${
+          className={`flex ${aspectClass} w-full flex-col items-center justify-center gap-2 rounded-2xl border-[2.5px] border-dashed p-4 text-center transition-colors ${
             dragging
               ? 'border-[#FF6B57] bg-[#FFE8E4]/40'
               : 'border-[#D7C6B0] bg-[#FFFBF2] hover:border-[#FF6B57] hover:bg-[#FFF5EA]'
@@ -156,9 +168,19 @@ export function CreateStageScreen({
   onImportBundleFile,
   onStageCreated,
 }: CreateStageScreenProps) {
+  const [mode, setMode] = useState<InputMode>('split');
+  const [combinedFile, setCombinedFile] = useState<File | null>(null);
+  const [splitShiftPct, setSplitShiftPct] = useState(0);
+  const [splitPreview, setSplitPreview] = useState<{
+    cleanBlob: Blob;
+    diffBlob: Blob;
+  } | null>(null);
+  const [splitting, setSplitting] = useState(false);
+
   const [cleanFile, setCleanFile] = useState<File | null>(null);
   const [diffFile, setDiffFile] = useState<File | null>(null);
   const [origFile, setOrigFile] = useState<File | null>(null);
+
   const [title, setTitle] = useState('');
   const [artistName, setArtistName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -166,9 +188,50 @@ export function CreateStageScreen({
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
+  const leftSplitUrl = useBlobUrl(splitPreview?.cleanBlob);
+  const rightSplitUrl = useBlobUrl(splitPreview?.diffBlob);
+
+  // Live auto-split preview whenever combinedFile or splitShiftPct changes
+  useEffect(() => {
+    if (!combinedFile) {
+      setSplitPreview(null);
+      return;
+    }
+    let cancelled = false;
+    setSplitting(true);
+    setError(null);
+    splitSideBySideImage(combinedFile, splitShiftPct, 1600)
+      .then((res) => {
+        if (!cancelled) setSplitPreview(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSplitPreview(null);
+          setError(
+            err instanceof Error ? err.message : '画像の左右分割に失敗しました'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSplitting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [combinedFile, splitShiftPct]);
+
+  const canSubmit =
+    mode === 'split'
+      ? Boolean(combinedFile && splitPreview && !splitting)
+      : Boolean(cleanFile && diffFile);
+
   const handleSubmit = async (nextAction: 'play' | 'adjust') => {
-    if (!cleanFile || !diffFile) {
-      setError('「1. 清書した絵」と「2. まちがい絵」の2枚をえらんでください');
+    if (!canSubmit) {
+      setError(
+        mode === 'split'
+          ? '「左右ならびの画像」を1枚えらんでください'
+          : '「1. 清書した絵」と「2. まちがい絵」の2枚をえらんでください'
+      );
       return;
     }
 
@@ -177,19 +240,29 @@ export function CreateStageScreen({
     sound.playTap();
 
     try {
-      const [cleanBlob, rawDiffBlob, origBlob] = await Promise.all([
-        compressImageFile(cleanFile, 1600),
-        compressImageFile(diffFile, 1600),
-        origFile ? compressImageFile(origFile, 1400) : Promise.resolve(undefined),
-      ]);
+      let cleanBlob: Blob;
+      let rawDiffBlob: Blob;
+
+      if (mode === 'split' && splitPreview) {
+        cleanBlob = splitPreview.cleanBlob;
+        rawDiffBlob = splitPreview.diffBlob;
+      } else {
+        const [c, d] = await Promise.all([
+          compressImageFile(cleanFile!, 1600),
+          compressImageFile(diffFile!, 1600),
+        ]);
+        cleanBlob = c;
+        rawDiffBlob = d;
+      }
+
+      const origBlob = origFile
+        ? await compressImageFile(origFile, 1400)
+        : undefined;
 
       const detection = await analyzeStageImages(cleanBlob, rawDiffBlob, {
         sensitivity: 'medium',
-        maxSpots: 6,
+        maxSpots: 5,
       });
-
-      const driftCleanupEnabled = false;
-      const diffImageBlob = rawDiffBlob;
 
       const stageId =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -205,8 +278,8 @@ export function CreateStageScreen({
         originalDrawingBlob: origBlob,
         cleanImageBlob: cleanBlob,
         rawDiffImageBlob: rawDiffBlob,
-        diffImageBlob,
-        driftCleanupEnabled,
+        diffImageBlob: rawDiffBlob,
+        driftCleanupEnabled: false,
         alignOffset: detection.alignOffset,
         spots: detection.spots,
         clearedCount: 0,
@@ -253,7 +326,7 @@ export function CreateStageScreen({
               あたらしいステージを作る（おとな用）
             </h1>
             <p className="text-xs font-bold text-[#6E5D54]">
-              Gemini スキル で作った2枚の画像を入れるだけで自動検出します
+              Gemini スキルで作った画像を入れるだけで自動分割＆間違い検出します
             </p>
           </div>
         </div>
@@ -297,35 +370,180 @@ export function CreateStageScreen({
       </header>
 
       <main className="flex-1 space-y-5">
-        {/* Dropzones */}
-        <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <DropZoneCard
-            stepLabel="1"
-            title="清書した絵"
-            hint="Geminiスキルで作った1枚目の画像"
-            required
-            file={cleanFile}
-            onSelectFile={setCleanFile}
-            onClear={() => setCleanFile(null)}
-          />
-          <DropZoneCard
-            stepLabel="2"
-            title="まちがい絵"
-            hint="Geminiスキルで作った2枚目の画像"
-            required
-            file={diffFile}
-            onSelectFile={setDiffFile}
-            onClear={() => setDiffFile(null)}
-          />
-          <DropZoneCard
-            stepLabel="3"
-            title="もとの子供の絵"
-            hint="クリア後に見比べられます"
-            file={origFile}
-            onSelectFile={setOrigFile}
-            onClear={() => setOrigFile(null)}
-          />
-        </section>
+        {/* Input Mode Switcher */}
+        <div
+          role="tablist"
+          aria-label="画像の入れ方"
+          className="inline-flex w-full flex-wrap gap-2 rounded-3xl border-2 border-[#EADFD0] bg-white p-1.5 sm:w-auto"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'split'}
+            onClick={() => {
+              sound.playTap();
+              setMode('split');
+              setError(null);
+            }}
+            className={`tactile-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-2 text-xs font-extrabold sm:flex-none sm:text-sm ${
+              mode === 'split'
+                ? 'bg-[#FF6B57] text-white shadow-[0_3px_0_#D84A38]'
+                : 'text-[#6E5D54] hover:bg-[#FDF6E9]'
+            }`}
+          >
+            <Columns2 className="h-4 w-4" aria-hidden="true" />
+            1枚（左右ならび）から作る（おすすめ）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'pair'}
+            onClick={() => {
+              sound.playTap();
+              setMode('pair');
+              setError(null);
+            }}
+            className={`tactile-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-2 text-xs font-extrabold sm:flex-none sm:text-sm ${
+              mode === 'pair'
+                ? 'bg-[#FF6B57] text-white shadow-[0_3px_0_#D84A38]'
+                : 'text-[#6E5D54] hover:bg-[#FDF6E9]'
+            }`}
+          >
+            <Images className="h-4 w-4" aria-hidden="true" />
+            2枚べつべつに入れる
+          </button>
+        </div>
+
+        {/* Mode 1: Single Side-by-Side Image (One-shot Gemini Skill) */}
+        {mode === 'split' ? (
+          <section className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="md:col-span-2">
+                <DropZoneCard
+                  stepLabel="1"
+                  title="左右ならびの画像（Geminiスキルで一発生成した1枚）"
+                  hint="左＝清書・右＝まちがい の16:9画像を自動で左右に分割します"
+                  required
+                  file={combinedFile}
+                  aspectClass="aspect-[16/9]"
+                  onSelectFile={(f) => {
+                    setCombinedFile(f);
+                    setSplitShiftPct(0);
+                  }}
+                  onClear={() => {
+                    setCombinedFile(null);
+                    setSplitPreview(null);
+                    setSplitShiftPct(0);
+                  }}
+                />
+              </div>
+
+              <DropZoneCard
+                stepLabel="2"
+                title="もとの子供の絵"
+                hint="クリア後に見比べられます"
+                file={origFile}
+                onSelectFile={setOrigFile}
+                onClear={() => setOrigFile(null)}
+              />
+            </div>
+
+            {/* Live auto-split preview */}
+            {combinedFile && (
+              <div className="storybook-card rounded-3xl p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-sm font-extrabold text-[#3A2E28]">
+                    自動分割プレビュー（これで左右きれいに分かれていますか？）
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="split-shift-slider"
+                      className="text-xs font-bold text-[#6E5D54]"
+                    >
+                      分割位置の微調整：
+                    </label>
+                    <input
+                      id="split-shift-slider"
+                      type="range"
+                      min={-5}
+                      max={5}
+                      step={0.5}
+                      value={splitShiftPct}
+                      onChange={(e) => setSplitShiftPct(Number(e.target.value))}
+                      className="w-28 accent-[#FF6B57]"
+                    />
+                    <span className="min-w-[4ch] text-right text-xs font-extrabold tabular-nums text-[#6E5D54]">
+                      {splitShiftPct > 0 ? `+${splitShiftPct}%` : `${splitShiftPct}%`}
+                    </span>
+                  </div>
+                </div>
+
+                {splitting ? (
+                  <div className="flex items-center justify-center gap-2 py-8 text-sm font-bold text-[#6E5D54]">
+                    <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                    左右にきれいに切り分けています…
+                  </div>
+                ) : (
+                  leftSplitUrl &&
+                  rightSplitUrl && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-2xl border-2 border-[#FFE8E4] bg-[#FFFBF2] p-2">
+                        <div className="mb-1 text-center text-xs font-extrabold text-[#C83E2B]">
+                          ひだり（清書）
+                        </div>
+                        <img
+                          src={leftSplitUrl}
+                          alt="分割された左の絵"
+                          className="mx-auto max-h-56 w-full rounded-xl object-contain"
+                        />
+                      </div>
+                      <div className="rounded-2xl border-2 border-[#E5F2FF] bg-[#FFFBF2] p-2">
+                        <div className="mb-1 text-center text-xs font-extrabold text-[#1768B8]">
+                          みぎ（まちがい）
+                        </div>
+                        <img
+                          src={rightSplitUrl}
+                          alt="分割された右の絵"
+                          className="mx-auto max-h-56 w-full rounded-xl object-contain"
+                        />
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+          </section>
+        ) : (
+          /* Mode 2: Two Separate Images */
+          <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <DropZoneCard
+              stepLabel="1"
+              title="清書した絵"
+              hint="清書イラストの画像"
+              required
+              file={cleanFile}
+              onSelectFile={setCleanFile}
+              onClear={() => setCleanFile(null)}
+            />
+            <DropZoneCard
+              stepLabel="2"
+              title="まちがい絵"
+              hint="ちがいがある2枚目の画像"
+              required
+              file={diffFile}
+              onSelectFile={setDiffFile}
+              onClear={() => setDiffFile(null)}
+            />
+            <DropZoneCard
+              stepLabel="3"
+              title="もとの子供の絵"
+              hint="クリア後に見比べられます"
+              file={origFile}
+              onSelectFile={setOrigFile}
+              onClear={() => setOrigFile(null)}
+            />
+          </section>
+        )}
 
         {/* Metadata form */}
         <section className="storybook-card rounded-3xl p-5">
@@ -378,7 +596,7 @@ export function CreateStageScreen({
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
             <button
               type="button"
-              disabled={busy || !cleanFile || !diffFile}
+              disabled={busy || !canSubmit}
               onClick={() => handleSubmit('play')}
               className="tactile-btn inline-flex min-h-[56px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#FF6B57] px-6 py-3 text-base font-extrabold text-white shadow-[0_4px_0_#D84A38] hover:bg-[#F55E4A] disabled:opacity-45"
             >
@@ -397,7 +615,7 @@ export function CreateStageScreen({
 
             <button
               type="button"
-              disabled={busy || !cleanFile || !diffFile}
+              disabled={busy || !canSubmit}
               onClick={() => handleSubmit('adjust')}
               className="tactile-btn inline-flex min-h-[56px] items-center justify-center gap-2 rounded-2xl border-2 border-[#EADFD0] bg-white px-5 py-3 text-sm font-extrabold text-[#3A2E28] shadow-[0_4px_0_#EADFD0] hover:bg-[#FDF6E9] disabled:opacity-45"
             >
@@ -408,7 +626,7 @@ export function CreateStageScreen({
 
           <p className="mt-3 flex items-center gap-1.5 text-xs font-bold text-[#6E5D54]">
             <Sparkles className="h-4 w-4 shrink-0 text-[#FFC947]" aria-hidden="true" />
-            アップロードした2枚の画像をそのまま使って自動検出します。間違いの増減や微調整はあとから「ちょうせい」画面でいつでも行えます。
+            AI特有の線のゆらぎを無視する「近傍ズレ許容」アルゴリズムで自動検出します。微調整はあとから「ちょうせい」画面でいつでも行えます。
           </p>
         </section>
       </main>

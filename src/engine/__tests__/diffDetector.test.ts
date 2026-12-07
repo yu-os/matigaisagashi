@@ -170,4 +170,50 @@ describe('diffDetector pure buffer engine', () => {
       expect(res.spots.some((s) => Math.hypot(s.x - nx, s.y - ny) < 0.05)).toBe(true);
     }
   });
+
+  it('ignores AI outline wobble / local 2px shifts and detects only the 5 genuine differences', () => {
+    const w = 240;
+    const h = 180;
+    const a = makeImageBuffer(w, h, [235, 242, 250]);
+    const b = makeImageBuffer(w, h, [235, 242, 250]);
+
+    // Draw bold dark structural outlines across the scene, locally shifted by +-2px in B
+    for (let x = 20; x < 220; x++) {
+      const yA = 90 + Math.round(Math.sin(x / 18) * 14);
+      const yB = yA + (x < 120 ? 2 : -2); // Opposite local shifts (cannot be fixed by global translation!)
+      for (let t = -1; t <= 1; t++) {
+        const pA = ((yA + t) * w + x) * 4;
+        a[pA] = 35;
+        a[pA + 1] = 28;
+        a[pA + 2] = 24;
+        const pB = ((yB + t) * w + x) * 4;
+        b[pB] = 35;
+        b[pB + 1] = 28;
+        b[pB + 2] = 24;
+      }
+    }
+
+    // Add 5 genuine object differences far from edges
+    const targets: Array<[number, number]> = [
+      [44, 40],
+      [196, 40],
+      [46, 142],
+      [194, 142],
+      [120, 42],
+    ];
+    for (const [cx, cy] of targets) {
+      drawCircle(b, w, h, cx, cy, 11, [245, 70, 80]);
+    }
+
+    const res = detectDifferencesFromBuffers(a, b, w, h, {
+      sensitivity: 'medium',
+      maxSpots: 5,
+    });
+    expect(res.spots).toHaveLength(5);
+    for (const [cx, cy] of targets) {
+      const nx = cx / w;
+      const ny = cy / h;
+      expect(res.spots.some((s) => Math.hypot(s.x - nx, s.y - ny) < 0.06)).toBe(true);
+    }
+  });
 });

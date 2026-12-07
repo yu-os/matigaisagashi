@@ -129,4 +129,45 @@ describe('diffDetector pure buffer engine', () => {
     });
     expect(res.spots).toHaveLength(1);
   });
+
+  it('detects 5 differences cleanly despite global color-temperature shift and mild texture noise', () => {
+    const w = 240;
+    const h = 180;
+    const a = makeImageBuffer(w, h, [220, 215, 200]);
+    drawCircle(a, w, h, 120, 90, 28, [100, 185, 130]);
+
+    const b = new Uint8ClampedArray(a);
+    // Simulate subtle AI global warmth shift (+10 R, +6 G, -4 B) and mild pixel jitter
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = (y * w + x) * 4;
+        const jitter = ((x * 13 + y * 7) % 9) - 4;
+        b[p] = Math.max(0, Math.min(255, b[p] + 10 + jitter));
+        b[p + 1] = Math.max(0, Math.min(255, b[p + 1] + 6 - jitter));
+        b[p + 2] = Math.max(0, Math.min(255, b[p + 2] - 4 + jitter));
+      }
+    }
+
+    const targets: Array<[number, number]> = [
+      [40, 35],
+      [198, 36],
+      [44, 144],
+      [196, 142],
+      [120, 34],
+    ];
+    for (const [cx, cy] of targets) {
+      drawCircle(b, w, h, cx, cy, 11, [240, 60, 70]);
+    }
+
+    const res = detectDifferencesFromBuffers(a, b, w, h, {
+      sensitivity: 'medium',
+      maxSpots: 6,
+    });
+    expect(res.spots).toHaveLength(5);
+    for (const [cx, cy] of targets) {
+      const nx = cx / w;
+      const ny = cy / h;
+      expect(res.spots.some((s) => Math.hypot(s.x - nx, s.y - ny) < 0.05)).toBe(true);
+    }
+  });
 });

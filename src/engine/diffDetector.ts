@@ -243,7 +243,7 @@ export function detectDifferencesFromBuffers(
   height: number,
   options: DetectOptions = { sensitivity: 'medium', maxSpots: 6 }
 ): { spots: DiffSpot[]; alignOffset: AlignOffset; diffMap: Float32Array } {
-  const alignOffset = estimateAlignmentFromBuffers(rgbaA, rgbaB, width, height, 10);
+  const alignOffset = estimateAlignmentFromBuffers(rgbaA, rgbaB, width, height, 16);
   const shiftedB = shiftRgbaBilinear(
     rgbaB,
     width,
@@ -252,36 +252,80 @@ export function detectDifferencesFromBuffers(
     alignOffset.dy * height
   );
 
-  const blurA = boxBlur3x3(rgbaA, width, height);
-  const blurB = boxBlur3x3(shiftedB, width, height);
+  // 2-pass 3x3 box blur approximates 5x5 Gaussian blur, suppressing thin AI line jitter
+  const blurA = boxBlur3x3(boxBlur3x3(rgbaA, width, height), width, height);
+  const blurB = boxBlur3x3(boxBlur3x3(shiftedB, width, height), width, height);
 
   const totalPixels = width * height;
-  const diffMap = new Float32Array(totalPixels);
 
-  let sum = 0;
-  let sumSq = 0;
+  // Global per-channel mean normalization removes slight overall warmth/brightness drift
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
   for (let i = 0; i < totalPixels; i++) {
     const p = i * 4;
-    const dr = blurA[p] - blurB[p];
-    const dg = blurA[p + 1] - blurB[p + 1];
-    const db = blurA[p + 2] - blurB[p + 2];
+    sumR += blurA[p] - blurB[p];
+    sumG += blurA[p + 1] - blurB[p + 1];
+    sumB += blurA[p + 2] - blurB[p + 2];
+  }
+  const meanDr = sumR / Math.max(1, totalPixels);
+  const meanDg = sumG / Math.max(1, totalPixels);
+  const meanDb = sumB / Math.max(1, totalPixels);
+
+  const diffMap = new Float32Array(totalPixels);
+  const hist = new Uint32Array(256);
+
+  for (let i = 0; i < totalPixels; i++) {
+    const p = i * 4;
+    const dr = blurA[p] - blurB[p] - meanDr;
+    const dg = blurA[p + 1] - blurB[p + 1] - meanDg;
+    const db = blurA[p + 2] - blurB[p + 2] - meanDb;
     const d = Math.sqrt(0.299 * dr * dr + 0.587 * dg * dg + 0.114 * db * db);
     diffMap[i] = d;
-    sum += d;
-    sumSq += d * d;
+    hist[Math.min(255, Math.round(d))]++;
   }
 
-  const mean = sum / Math.max(1, totalPixels);
-  const variance = Math.max(0, sumSq / Math.max(1, totalPixels) - mean * mean);
-  const std = Math.sqrt(variance);
+  // Exact O(N) median and MAD from 256-bin histogram
+  const half = totalPixels / 2;
+  let acc = 0;
+  let median = 0;
+  for (let b = 0; b < 256; b++) {
+    acc += hist[b];
+    if (acc >= half) {
+      median = b;
+      break;
+    }
+  }
+
+  const devHist = new Uint32Array(256);
+  for (let b = 0; b < 256; b++) {
+    if (hist[b] > 0) {
+      devHist[Math.abs(b - median)] += hist[b];
+    }
+  }
+  let devAcc = 0;
+  let mad = 0;
+  for (let d = 0; d < 256; d++) {
+    devAcc += devHist[d];
+    if (devAcc >= half) {
+      mad = d;
+      break;
+    }
+  }
 
   const sensitivityConfig = {
-    low: { minThresh: 38, stdMul: 2.3 },
-    medium: { minThresh: 23, stdMul: 1.6 },
-    high: { minThresh: 14, stdMul: 1.05 },
+    low: { minThresh: 36, minDelta: 8, madMul: 5.5 },
+    medium: { minThresh: 22, minDelta: 6, madMul: 4.2 },
+    high: { minThresh: 14, minDelta: 4, madMul: 3.0 },
   }[options.sensitivity];
 
-  const threshold = Math.min(95, Math.max(sensitivityConfig.minThresh, mean + sensitivityConfig.stdMul * std));
+  const threshold = Math.min(
+    90,
+    Math.max(
+      sensitivityConfig.minThresh,
+      median + Math.max(sensitivityConfig.minDelta, sensitivityConfig.madMul * mad)
+    )
+  );
 
   // Ignore 1px border to avoid shift edge artifacts
   const rawMask = new Uint8Array(totalPixels);
@@ -304,7 +348,7 @@ export function detectDifferencesFromBuffers(
   const queue = new Int32Array(totalPixels);
   const clusters: ComponentCluster[] = [];
   const minArea = Math.max(8, Math.round(totalPixels * 0.00045));
-  const maxArea = Math.round(totalPixels * 0.22);
+  const maxArea = Math.round(totalPixels * 0.35);
 
   for (let i = 0; i < totalPixels; i++) {
     if (!cleanMask[i] || visited[i]) continue;
@@ -526,12 +570,12 @@ export async function buildCompositedDiffImage(
   const outCtx = outCanvas.getContext('2d');
   if (!outCtx) throw new Error('Canvasが利用できません');
 
+  if (spots.length === 0) {
+    return rawDiffBlob;
+  }
+
   // Base layer is 100% clean image
   outCtx.drawImage(cleanImg, 0, 0, w, h);
-
-  if (spots.length === 0) {
-    return canvasToBlob(outCanvas, 'image/webp', 0.92);
-  }
 
   // Aligned rawDiff layer
   const alignedCanvas = document.createElement('canvas');

@@ -534,7 +534,7 @@ export function AdjustStageScreen({
               <span className="text-xs font-bold leading-snug text-[#3A2E28]">
                 背景の微妙なズレを自動補正する
                 <span className="block text-[11px] font-normal text-[#6E5D54]">
-                  丸の外側を清書画像と一致させ、AI生成時の意図しないズレを消します
+                  丸の位置を合わせたあとにONにすると、丸の外側を清書画像と一致させます（通常はOFFのままでOK）
                 </span>
               </span>
             </label>

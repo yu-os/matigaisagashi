@@ -10,7 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { analyzeStageImages, buildCompositedDiffImage } from '../engine/diffDetector';
+import { analyzeStageImages } from '../engine/diffDetector';
 import { compressImageFile } from '../engine/imageUtils';
 import { sound } from '../engine/sound';
 import { useBlobUrl } from '../hooks/useBlobUrl';
@@ -188,15 +188,8 @@ export function CreateStageScreen({
         maxSpots: 6,
       });
 
-      const driftCleanupEnabled = detection.spots.length > 0;
-      const diffImageBlob = driftCleanupEnabled
-        ? await buildCompositedDiffImage(
-            cleanBlob,
-            rawDiffBlob,
-            detection.spots,
-            detection.alignOffset
-          )
-        : rawDiffBlob;
+      const driftCleanupEnabled = false;
+      const diffImageBlob = rawDiffBlob;
 
       const stageId =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -415,7 +408,7 @@ export function CreateStageScreen({
 
           <p className="mt-3 flex items-center gap-1.5 text-xs font-bold text-[#6E5D54]">
             <Sparkles className="h-4 w-4 shrink-0 text-[#FFC947]" aria-hidden="true" />
-            AIが描いた背景の微妙なズレや色のゆらぎは、自動で綺麗に補正されます（あとから「ちょうせい」画面でいつでも微調整できます）。
+            アップロードした2枚の画像をそのまま使って自動検出します。間違いの増減や微調整はあとから「ちょうせい」画面でいつでも行えます。
           </p>
         </section>
       </main>

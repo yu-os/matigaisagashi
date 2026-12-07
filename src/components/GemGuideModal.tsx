@@ -97,9 +97,9 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
               <div className="mb-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#FFC947] text-xs font-extrabold text-[#3A2E28]">
                 2
               </div>
-              <p className="font-bold">スキルを呼んで2枚保存</p>
+              <p className="font-bold">2回に分けて2枚保存</p>
               <p className="mt-1 text-xs text-[#6E5D54]">
-                チャットで @ または / からスキルを呼び出し、子供の絵の写真を送って2枚の画像を保存します。
+                チャットで @ や / からスキルを呼び、①絵を送って清書を保存 → ②「つぎ」と送ってまちがい絵を保存します。
               </p>
             </li>
             <li className="rounded-2xl border-2 border-[#EADFD0] bg-[#FFFBF2] p-3.5">
@@ -191,7 +191,7 @@ export function GemGuideModal({ open, onClose }: GemGuideModalProps) {
               {GEMINI_SKILL_INSTRUCTIONS}
             </pre>
             <p className="mt-2.5 text-xs text-[#6E5D54]">
-              ※ もし1回で1枚目しか生成されなかった場合は、スキルの指示どおりチャットで「つぎ」と送ると2枚目のまちがい絵を作成します（旧Gem機能でもそのまま使えます）。
+              ※ Geminiは1回の返信で原則1枚しか画像を生成できないため、「①絵を送る（清書）→ ②「つぎ」と送る（まちがい絵）」の2ステップで確実に2枚作れる設計にしています。
             </p>
           </div>
         </div>
